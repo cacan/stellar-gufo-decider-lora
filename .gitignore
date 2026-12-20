@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.env
+.env.*
+*.gguf
+!models/stellar-decider-v2-qwen4-35b-a3b-f16.gguf
+*.safetensors
+*.tar.gz
+data/
+out/
+runs/
+calibration.json
+.DS_Store
+Thumbs.db

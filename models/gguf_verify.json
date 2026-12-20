@@ -1,0 +1,18 @@
+{
+  "gguf_path": "models/stellar-decider-v2-qwen4-35b-a3b-f16.gguf",
+  "file_size_bytes": 11153280,
+  "general.architecture": "qwen4exp",
+  "adapter.type": "lora",
+  "adapter.lora.alpha": 32.0,
+  "tensor_counts": {
+    "total": 160,
+    "attn_output": 20,
+    "ssm_out": 60,
+    "ffn_down_shexp": 80,
+    "unexpected": 0
+  },
+  "unexpected_sample": [],
+  "non_finite_tensors": [],
+  "ok": true,
+  "errors": []
+}

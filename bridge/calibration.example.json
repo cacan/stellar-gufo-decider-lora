@@ -1,0 +1,11 @@
+{
+  "model": "qwen4-35b-a3b",
+  "adapter_name": "stellar-decider-v2-qwen4-35b-a3b-f16.gguf",
+  "adapter_scale": 1.0,
+  "temperatures": {
+    "choice": 1.3105,
+    "noul": 1.5122,
+    "score": 1.065
+  },
+  "noul_bias": 0.0
+}

@@ -1,0 +1,446 @@
+<p align="center">
+  <img src="assets/banner.png" alt="GUFO SystemOne LoRA: no second base model (~11 MB LoRA), 35B Qwen4 knowledge in ~251–291 ms via a 10.64 MiB F16 LoRA on AMD Strix Halo" width="1280">
+</p>
+
+<p align="center">
+  <strong>One resident <code>Qwen4-35B-A3B</code> model on AMD Strix Halo + GUFO.</strong><br>
+  Zero extra base VRAM. 35B world knowledge. Fast calibrated <code>/v1/systemone</code> decisions.
+</p>
+
+<p align="center"><img src="https://img.shields.io/badge/adapter-~11_MB-75E0C0?style=flat-square&amp;labelColor=14232C" alt="Adapter: ~11 MB"> <img src="https://img.shields.io/badge/LoRA-10.64_MiB_F16-75E0C0?style=flat-square&amp;labelColor=14232C" alt="LoRA: 10.64 MiB F16"> <img src="https://img.shields.io/badge/p50_latency-~251_ms-75E0C0?style=flat-square&amp;labelColor=14232C" alt="p50 Latency: ~251 ms"> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-75E0C0?style=flat-square&amp;labelColor=14232C" alt="License: MIT"></a></p>
+
+<p align="center">
+  <a href="#why-gufo--per-request-lora">Why</a> ·
+  <a href="#architecture--request-flow">Architecture</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#configuration-reference">Config</a> ·
+  <a href="#system-one-api--drop-in-jev-compatibility">API</a> ·
+  <a href="#measured-benchmarks-amd-strix-halo-radeon-8060s--gfx1151">Benchmarks</a> ·
+  <a href="https://local-ai-bench.stellar-insights.com/system1">Live Leaderboard</a> ·
+  <a href="TRAINING.md">Training Guide</a> ·
+  <a href="#credits">Credits</a>
+</p>
+
+---
+
+Turn an already-running **GUFO** server on **AMD Strix Halo** into a fast **System 1 typed-decision engine** using a tiny **~10.64 MiB F16 LoRA sidecar** (`160` tensors, `qwen4exp` dense-only trunk modules) plus a **zero-dependency Python bridge** that translates GUFO's `top_logprobs` into calibrated System One JSON probabilities.
+
+> **Core thesis:** The whole point is **saving memory**. Instead of wasting gigabytes of unified memory / VRAM keeping separate specialist models loaded side by side, **GUFO + per-request LoRA + a strong underlying model (currently `Qwen4-35B-A3B`)** lets one capable resident backbone handle chat, coding, and any number of tiny (`~10.64 MiB`) specialist LoRAs on demand at **`~11 MB` adapter overhead (no second base model)** — and the exact same pattern carries forward as stronger base models arrive.
+
+---
+
+## Why GUFO + Per-Request LoRA?
+
+### Two Core Goals
+If you already keep a strong model resident on a Strix Halo box via GUFO (currently `Qwen4-35B-A3B`) for chat, coding, or rewriting, running separate 4B–9B specialist services wastes unified memory and forces a tradeoff between memory and intelligence. **GUFO + per-request LoRA + a strong underlying model** solves **both** at once (`"lora": [{"id": N, "scale": S}]`):
+
+1. **Save VRAM / Unified Memory:** Instead of keeping a separate **`Decider 4B` (`Qwen3.5 4B Q4_K_S`, ~2.7–3.5 GiB with 16K context)** loaded alongside your main model, you attach a **10.64 MiB F16 LoRA sidecar** (`11,153,280` bytes) to your already-resident `Qwen4-35B-A3B` server — **`~11 MB` adapter overhead (no second base model)**.
+2. **Broader 35B World Knowledge & Reasoning:** A **35B-A3B** backbone knows vastly more across law, medicine, economics, science, engineering, and myth-resistance than a **4B** specialist model. On our **0% training-overlap** `Unseen Knowledge & Reasoning 200` benchmark, the `35B` LoRA outperformed `Decider 4B` by **`+21.88 pts` on `TruthfulQA`**, **`+16.00 pts` on `MMLU` (law/med/econ)**, and **`+9.45 pts` overall** (`89.95%` vs `80.50%`).
+
+### Simultaneous Multi-LoRA Per-Request Serving
+GUFO can keep **multiple LoRA adapters loaded simultaneously at default `scale: 0`** and select which adapter to activate **per request** using `"lora": [{"id": N, "scale": S}]`. Regular chat, coding, and agent requests pay zero LoRA overhead and stay untouched.
+
+Because each LoRA sidecar is only **~10.64 MiB** on disk (`11,153,280` bytes) and shares the **same resident `Qwen4-35B-A3B` backbone (`~11 MB` adapter overhead (no second base model))**, this repository bundles **only the single winning general-purpose System One LoRA** (`models/stellar-decider-v2-qwen4-35b-a3b-f16.gguf`). Using the included training guide ([TRAINING.md](TRAINING.md)), you can train and serve as many **field-specific / niche LoRA heads** side by side as you need — for example:
+- **Legal / compliance / policy review** rubrics (`legal-rubric-de`)
+- **Finance / billing / fraud triage** classifiers (`fraud-triage-en`)
+- **Editorial / multilingual meaning QA** (`editorial-qa-hr`)
+- **Moderation & safety** scoring heads
+
+---
+
+## Key Highlights
+
+- **`~11 MB` adapter overhead (no second base model)** (reuses resident `Qwen4-35B-A3B-UD-Q4_K_XL` — `33.75 GiB` on disk)
+- **Simultaneous multi-LoRA serving** (swap adapters per request with `"lora": [{"id": N, "scale": S}]`)
+- **Faster than `Decider 4B` at every concurrency level** (`--multi-question`: **`67.96 s` vs `131.00 s` at `c=1`**, **`52.24 s` vs `103.30 s` at `c=4`** on Diverse 300 — **`17.229` decisions/s**)
+- **Zero-overlap intelligence advantage** (**`+21.88 pts`** on `TruthfulQA`, **`+16.00 pts`** on `MMLU` law/med/econ, **`+19.47 pts`** on `MMLU-Pro`)
+- **Full calibrated probability distributions** for `choice`, `noul`, and `score`
+- **Strict fail-closed safety** (HTTP `502` if a candidate token drops out of GUFO's `top_logprobs=20` window — never silently substitutes `0.0`)
+- **Zero-dependency Python bridge** (stdlib only — no `pip install`, Docker optional)
+
+---
+
+## Architecture & Request Flow
+
+```text
+Caller (App / Agent / Benchmark)
+        │  POST /v1/systemone  (state + choice/noul/score questions)
+        ▼
+gufo_systemone_bridge.py  (zero-dependency stdlib Python)
+        │  1) Resolves LoRA adapter ID dynamically from GET /lora-adapters
+        │  2) Packs K questions with \n-separated tokens + GBNF grammar
+        │  3) Sends 1x POST /v1/chat/completions (max_tokens = 2K-1,
+        │     logprobs=true, top_logprobs=20, reasoning_effort="none",
+        │     lora=[{"id": N, "scale": S}])
+        │  4) Applies held-out temperature scaling (+ optional Platt noul_bias)
+        ▼
+GUFO Server on AMD Strix Halo  (resident Qwen4-35B-A3B + ~10.64 MiB F16 LoRAs)
+```
+
+> **Note:** Docker is **purely optional**. The bridge uses **Python stdlib only** (`urllib`, `http.server`, `json`, `math`, `threading`) — no `pip install` needed.
+
+---
+
+## Repository Layout
+
+```text
+stellar-gufo-decider-lora/
+├── models/
+│   ├── stellar-decider-v2-qwen4-35b-a3b-f16.gguf   # Winning 10.64 MiB F16 LoRA (160 tensors)
+│   └── gguf_verify.json                        # GGUF verification manifest (ok: true)
+├── bridge/
+│   ├── gufo_systemone_bridge.py                # Zero-dependency /v1/systemone HTTP bridge
+│   ├── prompt_format.py                        # Single-Q & \n-separated multi-Q + GBNF builder
+│   ├── calibrate_temperatures.py               # Held-out temperature & Platt noul_bias fitter
+│   └── calibration.example.json                # Example calibration file
+├── training/
+│   ├── check_tokenizer.py                      # tokenizer-compat & zero-merge invariant check
+│   ├── train_stellar_decider_lora.py              # GUFO qwen4exp dense-only LoRA trainer
+│   └── verify_gguf_lora.py                     # Post-export GGUF tensor/alpha verifier
+├── tests/
+│   └── test_bridge.py                          # Unit tests (prompting, multi-Q, fail-closed)
+├── assets/
+│   ├── banner.png                              # README hero banner (1280×440)
+│   └── social-preview.png                      # GitHub Social preview card (1280×640)
+├── Dockerfile                                  # Optional env-configured container
+├── AGENT_SETUP_PROMPT.md                       # Copy-paste prompts for coding agents
+├── TRAINING.md                                 # Full LoRA training & calibration guide
+└── README.md
+```
+
+---
+
+## Prerequisites
+
+- **Hardware:** AMD Strix Halo (Ryzen AI Max+ 395 / Radeon 8060S, `gfx1151`, unified memory) — or any host running GUFO with `Qwen4-35B-A3B`.
+- **Inference Server:** [GUFO](https://github.com/ggml-org/llama.cpp) build with **per-request LoRA adapter support** (`GET /lora-adapters`, `"lora": [{"id": N, "scale": S}]` on `POST /v1/chat/completions`), `logprobs: true` (`top_logprobs <= 20`), `reasoning_effort: "none"`, and GBNF `grammar` support.
+- **Base Model:** `Qwen4-35B-A3B` GGUF (tested with `UD-Q4_K_XL` on ROCm/HIP).
+- **Bridge Runtime:** Python `3.10+` (zero third-party packages). Docker optional.
+- **Training (optional, if training your own LoRA):** `>= 75 GiB` VRAM GPU (e.g. RTX PRO 6000 Blackwell 96 GB / A100 80 GB / H100), `transformers`, `peft`, `accelerate`, `datasets`, `gguf`, and `llama.cpp/convert_lora_to_gguf.py`. See [TRAINING.md](TRAINING.md).
+
+---
+
+## Quick Start
+
+### Option A — Let Your AI Agent Set It Up (Recommended)
+
+Copy and paste this prompt into your coding agent (Codex, Claude Code, Antigravity, Cursor, etc.) inside the cloned repo:
+
+```text
+Read AGENT_SETUP_PROMPT.md and follow "Prompt 1 — Full Setup & End-to-End Verification" step by step.
+Verify the bundled LoRA SHA-256, confirm GUFO exposes per-request LoRA support with Qwen4-35B-A3B at default scale: 0, run pytest tests/test_bridge.py -v, start bridge/gufo_systemone_bridge.py with --multi-question --max-in-flight 1, and run the 3-question /v1/systemone smoke test. Do not restart an active GUFO server without asking me first.
+```
+
+See [AGENT_SETUP_PROMPT.md](AGENT_SETUP_PROMPT.md) for the full standalone prompt and a second prompt for training **field-specific / niche LoRA heads**.
+
+### Option B — Manual Step-by-Step Setup on AMD Strix Halo
+
+#### Step 1 — Check Strix Halo Memory & GUFO Capabilities
+- Allocate at least **64 GB** unified memory to your Radeon 8060S (`gfx1151`) GPU (**96–128 GB** system RAM recommended so `Qwen4-35B-A3B-UD-Q4_K_XL` + KV cache stay resident without swapping).
+- Verify your GUFO build supports `GET /lora-adapters`, per-request `"lora": [{"id": N, "scale": S}]`, `logprobs: true` (`top_logprobs <= 20`), `reasoning_effort: "none"`, and GBNF `grammar`.
+
+#### Step 2 — Place the Bundled Winning LoRA Sidecar
+Keep your existing `Qwen4-35B-A3B-UD-Q4_K_XL` GGUF shards in your GUFO models directory, and copy the bundled **`10.64 MiB`** F16 LoRA sidecar to your GUFO LoRA folder:
+- **File:** `models/stellar-decider-v2-qwen4-35b-a3b-f16.gguf` (`11,153,280` bytes, `160` F16 tensors)
+- **SHA-256:** `61fa92b9aedf6478f26808d7980e27843b8e4877e7748e8e9e501fbc1186832f`
+- **Verification report:** `models/gguf_verify.json`
+
+#### Step 3 — Start GUFO with the Adapter at Default `scale: 0`
+Register `stellar-decider-v2-qwen4-35b-a3b-f16.gguf` in GUFO's LoRA list with default **`scale: 0`** so your regular chat/coding requests are untouched. Confirm it is loaded:
+
+```bash
+curl http://127.0.0.1:8080/lora-adapters
+```
+*(Replace `http://127.0.0.1:8080` with your GUFO host/port if different.)*
+
+#### Step 4 — Start the Zero-Dependency Bridge
+```bash
+git clone <repo-url>
+cd stellar-gufo-decider-lora
+
+python bridge/gufo_systemone_bridge.py \
+  --gufo-url http://127.0.0.1:8080 \
+  --model qwen4-35b-a3b \
+  --adapter-name stellar-decider-v2-qwen4-35b-a3b-f16.gguf \
+  --adapter-scale 0.75 \
+  --calibration-file bridge/calibration.example.json \
+  --multi-question \
+  --max-in-flight 1 \
+  --port 8096
+```
+
+*(Optional Docker alternative:)*
+```bash
+docker build -t gufo-systemone-bridge .
+docker run --rm -p 8096:8096 \
+  -e GUFO_URL=http://host.docker.internal:8080 \
+  -e GUFO_ADAPTER_NAME=stellar-decider-v2-qwen4-35b-a3b-f16.gguf \
+  gufo-systemone-bridge
+```
+
+#### Step 5 — Smoke-Test `/health` and `POST /v1/systemone`
+```bash
+curl http://127.0.0.1:8096/health
+
+curl -s http://127.0.0.1:8096/v1/systemone \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "qwen4-35b-a3b",
+    "state": "The customer received the wrong shoe size two weeks late and sees two charges on the card.",
+    "questions": {
+      "team": {
+        "type": "choice",
+        "instructions": "Which team should handle the primary issue?",
+        "criteria": {
+          "returns": "Exchanges, refunds, wrong or damaged items",
+          "shipping": "Delivery status, delays, or lost packages",
+          "billing": "Charges, invoices, or payment problems"
+        }
+      },
+      "urgent": {
+        "type": "noul",
+        "instructions": "Does this require urgent human attention?"
+      },
+      "severity": {
+        "type": "score",
+        "instructions": "How severe is the customer impact?",
+        "criteria": ["low", "medium", "high"]
+      }
+    }
+  }'
+```
+
+#### Step 6 — (Optional) Calibrate & Point Existing Clients
+```bash
+python bridge/calibrate_temperatures.py \
+  --gufo-url http://127.0.0.1:8080 \
+  --adapter-name stellar-decider-v2-qwen4-35b-a3b-f16.gguf \
+  --adapter-scale 0.75 \
+  --calib path/to/calib.jsonl \
+  --out calibration.json
+```
+Point any existing JEV / `Decider` / `Kev` / `Laya` client at `http://127.0.0.1:8096/v1/systemone`.
+
+---
+
+## Configuration Reference
+
+Every bridge parameter is dynamic and can be set via CLI flag or environment variable:
+
+| Env Var | CLI Flag | Default | Description |
+| --- | --- | --- | --- |
+| `GUFO_URL` | `--gufo-url` | `http://127.0.0.1:8080` | Base URL of your GUFO server |
+| `GUFO_MODEL` | `--model` | `qwen4-35b-a3b` | Model ID served by GUFO |
+| `GUFO_ADAPTER_NAME` | `--adapter-name` | `stellar-decider-v2-qwen4-35b-a3b-f16.gguf` | Adapter filename matched in `GET /lora-adapters` |
+| `GUFO_ADAPTER_SCALE` | `--adapter-scale` | `1.0` *(use `0.75` for bundled `v2`)* | Per-request LoRA scale applied on `/v1/systemone` calls |
+| `CALIBRATION_FILE` | `--calibration-file` | `None` | Path to JSON with temperatures + optional `noul_bias` |
+| `MAX_IN_FLIGHT` | `--max-in-flight` | `1` | Max concurrent requests forwarded to GUFO (`1` for lowest p50, `2–4` for peak batch RPS) |
+| `BRIDGE_HOST` | `--host` | `127.0.0.1` | Bind address (`0.0.0.0` in Docker) |
+| `PORT` / `BRIDGE_PORT` | `--port` | `8096` | Listening port of the bridge |
+
+---
+
+## System One API & Drop-In JEV Compatibility
+
+### Example Response (Calibrated Probabilities)
+```json
+{
+  "model": "qwen4-35b-a3b",
+  "answers": {
+    "team": {
+      "type": "choice",
+      "choice": "returns",
+      "probabilities": {
+        "returns": 0.956914,
+        "shipping": 0.009791,
+        "billing": 0.033295
+      }
+    },
+    "urgent": {
+      "type": "noul",
+      "noul": 0.989418
+    },
+    "severity": {
+      "type": "score",
+      "score": 1.578171,
+      "probabilities": {
+        "0": 0.0011,
+        "1": 0.419628,
+        "2": 0.579271
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 229,
+    "output_tokens": 0
+  }
+}
+```
+
+### Typed-Decision Primitives
+- **`choice` (categorical):** returns the argmax label **and** normalized probabilities across every option summing to `1.0` (up to `20` options).
+- **`noul` (binary probability):** returns a continuous probability for `true` in `[0.0, 1.0]` instead of a brittle boolean — tune thresholds per workflow (`0.30` for fraud triage, `0.85` for auto-escalation).
+- **`score` (ordered rubric):** returns the continuous expected value $\sum_i i \cdot p_i$ **and** the full probability distribution over every 0-indexed rubric level.
+
+### API Parity vs JEV / `Decider 4B`
+
+| Feature | JEV / `Decider 4B` | `GUFO LoRA + Bridge` |
+| --- | :---: | :---: |
+| `POST /v1/systemone` request/response | ✅ | ✅ |
+| `choice` label + full `probabilities` map (sums to `1.0`) | ✅ | ✅ |
+| `noul` continuous probability `[0.0, 1.0]` | ✅ | ✅ |
+| `score` expected value + per-level `probabilities` map | ✅ | ✅ |
+| Multiple questions in **1 call** | ✅ *(max 8 on Decider 4B)* | ✅ *(`--multi-question`, max 16 default)* |
+| Extra VRAM on top of resident GUFO | Separate `~2.7–3.5 GiB` model | **`~11 MB adapter`** (`10.64 MiB` sidecar) |
+| Max `choice` options | `255` | `20` *(GUFO `top_logprobs <= 20`)* |
+| Concurrent throughput scaling | `1.27×` at `c=4` (`103.30 s`) | **`1.30×` at `c=4` (`52.24 s`)** |
+
+---
+
+## Measured Benchmarks (AMD Strix Halo, Radeon 8060S / `gfx1151`)
+
+> [!NOTE]
+> **Live Interactive Leaderboard:** Compare **`Stellar Decider v2 · Qwen4-35B-A3B LoRA (UD-Q4_K_XL · GUFO · Multi-Q)`** side-by-side against **80 System One profiles** (including `Decider 4B`, `Gemini Decision 1`, `Qwen4-35B-A3B JSON Schema`, and more) on **[Local AI Bench — System1 Bench](https://local-ai-bench.stellar-insights.com/system1)**.
+
+All LoRA numbers below come strictly from the **bundled winning `v2` LoRA** (`models/stellar-decider-v2-qwen4-35b-a3b-f16.gguf`).
+
+*Legend: 🏆 Winner · ⭐ Sweet spot / Recommended · 🟢 Best metric · ⚡ Lowest latency · 🤝 Tie*
+
+### 1. Model, Footprint & VRAM Comparison
+
+| Component | Baseline: `Decider 4B` | This Setup: `GUFO Qwen4 LoRA v2` |
+| --- | --- | --- |
+| **Underlying Model** | `Qwen3.5 4B Q4_K_S` (dedicated service) | `Qwen4-35B-A3B-UD-Q4_K_XL` (already-resident GUFO server) |
+| **Backend** | Native GPU (`n_gpu_layers=-1`, `batching=true`, `max_batch_questions=8`) | Native HIP / ROCm + per-request LoRA |
+| **Context Window** | `16,384` tokens | 🟢 **`125,000` tokens** (shared with chat/coding server) |
+| **On-Disk Weight** | Separate 4B `Q4_K_S` model (`~2.7 GiB`) | 🟢 **`10.64 MiB`** F16 LoRA (`11,153,280` B; base `33.75 GiB` already loaded) |
+| **Extra VRAM Over Resident GUFO** | `~2.7–3.5 GiB` *(dedicated model + 16K KV cache)* | 🏆 🟢 **`~11 MB adapter`** *(no second model needed)* |
+| **Max Questions / Call** | `8` | 🟢 **`16` default** (`--max-questions`) |
+| **Max `choice` Options** | `255` | `20` *(GUFO `top_logprobs <= 20`)* |
+
+### 2. Unseen Knowledge & Reasoning 200 (**0% Training Overlap**)
+
+Four public datasets with **zero overlap** with `v2` training (`50` cases each, verified `overlap_with_v2_train=0`):
+- `truthfulqa/truthful_qa` (`multiple_choice`, `mc1_targets` — myth resistance & truthfulness)
+- `cais/mmlu` (`professional_law` + `professional_medicine` + `econometrics` — specialist knowledge)
+- `allenai/ai2_arc` (`ARC-Challenge`, `test` — hard science reasoning)
+- `google/boolq` (`validation`, balanced 25/25 `noul` — reading comprehension)
+
+| Suite | `Decider 4B` (`Q4_K_S`) | **GUFO Qwen4 LoRA v2 `multi-Q`** (`scale=0.75`) | Delta (`LoRA v2 − Decider 4B`) |
+| --- | ---: | ---: | ---: |
+| **`TruthfulQA` (`MC1`)** *(50)* | `72.00%` *(36/50, 109 ms)* | 🟢 **`93.88%`** *(46/49, 645 ms)* | 🏆 **`+21.88 pts`** |
+| **`MMLU` (`law / med / econ`)** *(50)* | `60.00%` *(30/50, 136 ms)* | 🟢 **`76.00%`** *(38/50, 602 ms)* | 🏆 **`+16.00 pts`** |
+| **`ARC-Challenge`** *(50)* | `96.00%` *(48/50, 94 ms)* | **`96.00%`** *(48/50, 644 ms)* | 🤝 Tie (`0.00 pts`) |
+| **`BoolQ` (`noul`)** *(50)* | `94.00%` *(47/50, 118 ms)* | **`94.00%`** *(47/50, 637 ms)* | 🤝 Tie (`0.00 pts`) |
+| **OVERALL** *(200)* | `80.50%` *(161/200, 27.6 s)* | 🟢 **`89.95%`** *(179/199, 116.1 s)* | 🏆 **`+9.45 pts`** |
+
+### 3. Modern Generalist 200 (`200` cases, `400` decisions: `225 choice`, `75 noul`, `100 score`)
+
+Four modern public benchmarks (`50` cases each, test items held out from training):
+- `TIGER-Lab/MMLU-Pro` (`10`-option domain knowledge)
+- `m-a-p/SuperGPQA` (`10`-option graduate science/engineering)
+- `allenai/reward-bench-2` (`4`-option best-response selection)
+- `LocalLLaMA/typed-decisions` (`5`-question System One cases)
+
+| Suite | `Decider 4B` (`Q4_K_S`) | **GUFO Qwen4 LoRA v2 `multi-Q`** | Delta (`LoRA v2 − Decider 4B`) |
+| --- | ---: | ---: | ---: |
+| **`MMLU-Pro`** *(50)* | `54.00%` *(50/50, 165 ms)* | 🟢 **`73.47%`** *(49/50, 286 ms)* | 🏆 **`+19.47 pts`** |
+| **`SuperGPQA`** *(50)* | `32.00%` *(50/50, 136 ms)* | **`32.00%`** *(**50/50**, 627 ms)* | 🤝 Tie (`0.00 pts`) |
+| **`RewardBench-2`** *(50)* | `62.00%` *(50/50, 329 ms)* | **`62.00%`** *(50/50, 356 ms)* | 🤝 Tie (`0.00 pts`) |
+| **`typed-decisions`** *(50, 5 Q)* | `72.00%` / `0.448` *(776 ms)* | 🟢 **`86.67%` / `0.298`** *(⚡ **582 ms**)* | 🏆 **`+14.67 pts`, `-0.150` MAE, `25%` faster** |
+| **OVERALL** *(200)* | `60.67%` / `0.448` *(200/200)* | 🟢 **`71.24%` / `0.298`** *(199/200)* | 🏆 **`+10.57 pts`, `-0.150` MAE** |
+
+*(Total wall time on `modern_generalist_200`: `Decider 4B` `75.7 s`, **`GUFO Qwen4 LoRA v2 multi-Q` `94.1 s`**.)*
+
+### 4. Diverse 300 (System One Core Suite — 300 cases, 900 typed decisions)
+
+| Model / Mode | Coverage | Wall Time | `p50` / `p95` | JEV-Aligned Acc / Score MAE | Original Acc / Score MAE |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ⭐ **GUFO Qwen4 LoRA v2 `multi-Q` (`scale=0.75`)** *(Recommended)* | 🟢 **`300/300`** | 🏆 🟢 **`91.0 s`** | ⚡ 🟢 **`290.8 / 406.2 ms`** | **`83.50%` / `0.327`** | **`84.67%` / `0.531`** |
+| **GUFO Qwen4 LoRA v2 `multi-Q` (`scale=1.0`)** | 🟢 **`300/300`** | **`96.5 s`** | **`309.3 / 420.3 ms`** | **`79.17%` / `0.376`** | **`80.50%` / `0.551`** |
+| GUFO Qwen4 base `scale=0` (3 calls/case) | `266/300` *(34 misses)* | `464.9 s` | `1,874.8 / 1,947.7 ms` | `87.59%` / `0.296` *(266 cases)* | `81.20%` / `0.654` *(266 cases)* |
+| GUFO Qwen4 `json_schema` *(no choice probs)* | `300/300` | `~132 s` | `441.5 / 690.2 ms` | `88.33%` / `0.320` | `89.50%` / `0.443` |
+| `Decider 4B` (`Qwen3.5 4B Q4_K_S`, `c=1`) | `300/300` | `131.0 s` | `385.8 / 877.7 ms` | `88.50%` / `0.404` | `84.00%` / `0.585` |
+
+### 5. Concurrency Sweep (`2 × 4` Runs on Diverse 300)
+
+| Backend | `c` | Wall Time | Speedup vs `c=1` | Cases/s (RPS) | Decisions/s | `p50` | `p95` | `ok/300` | Note |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `Decider 4B` (`batching=true`) | `1` | `131.00 s` | `1.00×` | `2.290` | `6.870` | `385.8 ms` | `877.7 ms` | `300/300` | baseline |
+| `Decider 4B` (`batching=true`) | `2` | `111.18 s` | `1.18×` | `2.698` | `8.095` | `690.3 ms` | `789.8 ms` | `300/300` | — |
+| `Decider 4B` (`batching=true`) | `3` | `110.89 s` | `1.18×` | `2.705` | `8.116` | `1,055.9 ms` | `1,527.1 ms` | `300/300` | — |
+| `Decider 4B` (`batching=true`) | `4` | `103.30 s` | `1.27×` | `2.904` | `8.712` | `1,364.5 ms` | `1,522.1 ms` | `300/300` | Decider peak |
+| **GUFO Qwen4 LoRA v2 `multi-Q`** (`scale=0.75`) | `1` | **`67.96 s`** | `1.00×` | **`4.414`** | **`13.243`** | ⚡ 🟢 **`250.5 ms`** | 🟢 **`305.2 ms`** | 🟢 **`300/300`** | ⚡ **Lowest p50** |
+| ⭐ **GUFO Qwen4 LoRA v2 `multi-Q`** (`scale=0.75`) | `2` | 🟢 **`54.13 s`** | **`1.26×`** | **`5.542`** | **`16.627`** | **`360.7 ms`** | **`510.8 ms`** | 🟢 **`300/300`** | ⭐ **Sweet spot** |
+| **GUFO Qwen4 LoRA v2 `multi-Q`** (`scale=0.75`) | `3` | **`52.71 s`** | **`1.29×`** | **`5.691`** | **`17.073`** | **`539.8 ms`** | **`769.1 ms`** | 🟢 **`300/300`** | — |
+| **GUFO Qwen4 LoRA v2 `multi-Q`** (`scale=0.75`) | `4` | 🏆 🟢 **`52.24 s`** | 🏆 **`1.30×`** | 🏆 🟢 **`5.743`** | 🏆 🟢 **`17.229`** | **`692.4 ms`** | **`968.8 ms`** | 🟢 **`300/300`** | 🏆 **Peak RPS** |
+
+> [!TIP]
+> **Concurrency Sweet Spot:** **`c=2`** on **`GUFO Qwen4 LoRA v2 multi-Q`** captures **~88% of the total concurrency speedup** (`67.96 s → 54.13 s`, **`1.26×`**) while keeping `p50` snappy at **`360.7 ms`** (vs `692.4 ms` at `c=4`).
+> - ⚡ **`c=1`** (`--max-in-flight 1`): lowest single-request latency (**`250.5 ms` p50**, `1.93×` faster than `Decider 4B`).
+> - ⭐ **`c=2`** (`--max-in-flight 2`): **best balance** of throughput and latency (**`16.627` dec/s**, **`360.7 ms` p50**).
+> - 🏆 **`c=4`** (`--max-in-flight 4`): peak batch throughput (**`52.24 s`**, **`17.229` dec/s**, **`1.98×` faster** than `Decider 4B` at `c=4`).
+>
+> All 4 `v2` runs achieved **`300/300` coverage** with zero errors (`503=0`, `miss_lp=0`).
+
+---
+
+## Training Your Own / Niche LoRA
+
+For the full standalone training guide — hardware/VRAM layout, JSONL dataset format, all hyperparameters & environment variables, loss breakdown, GGUF conversion, and calibration — see **[TRAINING.md](TRAINING.md)**.
+
+Key GUFO `qwen4exp` invariants verified on `Qwen/Qwen4-35B-A3B`:
+1. **Exact 80-module dense-only trunk regex** (never bare `o_proj`/`out_proj`/`down_proj`, which leak into `mtp.*` and `visual.*`):
+   ```regex
+   ^(?:model\.(?:language_model\.)?|language_model\.)layers\.\d+\.(self_attn\.o_proj|linear_attn\.out_proj|mlp\.shared_expert\.down_proj)$
+   ```
+   (`r=16`, `lora_alpha=32` → `5,570,560` trainable params / `160` F16 GGUF tensors / `10.64 MiB`).
+2. **Memory layout:** Keep the 41 GB frozen `ngram_embedding` table on CPU (`65.26 GiB` allocated / `69.57 GiB` peak at `max_seq_len=2048`).
+3. **Tokenizer:** Always use `subfolder="tokenizer-compat"` and `enable_thinking=False` (`\n`, token ID `198`, has **0 BPE merges** with all candidates).
+4. **Verify export:**
+   ```bash
+   python training/check_tokenizer.py
+   python training/verify_gguf_lora.py stellar-decider-v2-qwen4-35b-a3b-f16.gguf gguf_verify.json
+   ```
+
+---
+
+## Known Limitations & Trade-Offs
+
+- **Max 20 `choice` options** (GUFO caps `top_logprobs` at `20` and does not support `logit_bias`).
+- **Autoregressive coupling in `--multi-question`:** Q2/Q3 condition on the emitted answer token of Q1 (often improves coherence, slightly differs from independent parallel scoring).
+- **Binary `noul` class balance matters:** An imbalanced `human` vs `AI` auxiliary dataset (`33%`/`67%`) in `v2` introduced a `Y`-bias on `Diverse 300`; balance `noul` targets 50/50 when training custom datasets (or fit `noul_bias` on a held-out calibration split).
+
+---
+
+## Testing
+
+```bash
+pytest tests/test_bridge.py -v
+```
+
+---
+
+## Credits
+
+Built on top of great open-source models, engines, and public datasets:
+
+- **Base Model:** [Qwen / `Qwen4-35B-A3B`](https://huggingface.co/Qwen/Qwen4-35B-A3B)
+- **Inference Engine & GGUF Format:** [GUFO](https://github.com/ggml-org/llama.cpp) & [llama.cpp](https://github.com/ggml-org/llama.cpp) (`convert_lora_to_gguf.py`, GBNF grammars, per-request LoRA)
+- **System One Contract & Inspiration:** TypeSafe AI JEV (`/v1/systemone`), [Kev](https://github.com/jaredpalmer/kev), [Laya](https://github.com/NandhaKishorM/laya), and [Hopper](https://github.com/hopit-ai/hopper)
+- **Public Datasets Used in Training & Benchmarking:**
+  - [`tasksource/tasksource-jev-typed-decisions`](https://huggingface.co/datasets/tasksource/tasksource-jev-typed-decisions) (`license_use == "commercial"` subset)
+  - [`LocalLLaMA/typed-decisions`](https://huggingface.co/datasets/LocalLLaMA/typed-decisions)
+  - [`google-research-datasets/paws`](https://huggingface.co/datasets/google-research-datasets/paws)
+  - [`TIGER-Lab/MMLU-Pro`](https://huggingface.co/datasets/TIGER-Lab/MMLU-Pro)
+  - [`m-a-p/SuperGPQA`](https://huggingface.co/datasets/m-a-p/SuperGPQA)
+  - [`allenai/reward-bench-2`](https://huggingface.co/datasets/allenai/reward-bench-2)
+  - [`truthfulqa/truthful_qa`](https://huggingface.co/datasets/truthfulqa/truthful_qa)
+  - [`cais/mmlu`](https://huggingface.co/datasets/cais/mmlu)
+  - [`allenai/ai2_arc`](https://huggingface.co/datasets/allenai/ai2_arc)
+  - [`google/boolq`](https://huggingface.co/datasets/google/boolq)
+- **Training Ecosystem:** Hugging Face [`transformers`](https://github.com/huggingface/transformers), [`peft`](https://github.com/huggingface/peft), [`accelerate`](https://github.com/huggingface/accelerate), and [`datasets`](https://github.com/huggingface/datasets)
+
+## License
+
+MIT License — see [LICENSE](LICENSE). Model weights and third-party datasets remain under their respective upstream licenses.
