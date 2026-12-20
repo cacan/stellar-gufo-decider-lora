@@ -116,7 +116,7 @@ stellar-gufo-decider-lora/
 ## Prerequisites
 
 - **Hardware:** AMD Strix Halo (Ryzen AI Max+ 395 / Radeon 8060S, `gfx1151`, unified memory) — or any host running GUFO with `Qwen4-35B-A3B`.
-- **Inference Server:** [GUFO](https://github.com/ggml-org/llama.cpp) build with **per-request LoRA adapter support** (`GET /lora-adapters`, `"lora": [{"id": N, "scale": S}]` on `POST /v1/chat/completions`), `logprobs: true` (`top_logprobs <= 20`), `reasoning_effort: "none"`, and GBNF `grammar` support.
+- **Inference Server:** [GUFO](https://github.com/gufo-org/gufo) build with **per-request LoRA adapter support** (`GET /lora-adapters`, `"lora": [{"id": N, "scale": S}]` on `POST /v1/chat/completions`), `logprobs: true` (`top_logprobs <= 20`), `reasoning_effort: "none"`, and GBNF `grammar` support.
 - **Base Model:** `Qwen4-35B-A3B` GGUF (tested with `UD-Q4_K_XL` on ROCm/HIP).
 - **Bridge Runtime:** Python `3.10+` (zero third-party packages). Docker optional.
 - **Training (optional, if training your own LoRA):** `>= 75 GiB` VRAM GPU (e.g. RTX PRO 6000 Blackwell 96 GB / A100 80 GB / H100), `transformers`, `peft`, `accelerate`, `datasets`, `gguf`, and `llama.cpp/convert_lora_to_gguf.py`. See [TRAINING.md](TRAINING.md).
@@ -429,7 +429,7 @@ pytest tests/test_bridge.py -v
 Built on top of great open-source models, engines, and public datasets:
 
 - **Base Model:** [Qwen / `Qwen4-35B-A3B`](https://huggingface.co/Qwen/Qwen4-35B-A3B)
-- **Inference Engine & GGUF Format:** [GUFO](https://github.com/ggml-org/llama.cpp) & [llama.cpp](https://github.com/ggml-org/llama.cpp) (`convert_lora_to_gguf.py`, GBNF grammars, per-request LoRA)
+- **Inference Engine & GGUF Format:** [GUFO](https://github.com/gufo-org/gufo) & [llama.cpp](https://github.com/ggml-org/llama.cpp) (`convert_lora_to_gguf.py`, GBNF grammars, per-request LoRA)
 - **System One Contract & Inspiration:** TypeSafe AI JEV (`/v1/systemone`), [Kev](https://github.com/jaredpalmer/kev), [Laya](https://github.com/NandhaKishorM/laya), and [Hopper](https://github.com/hopit-ai/hopper)
 - **Public Datasets Used in Training & Benchmarking:**
   - [`tasksource/tasksource-jev-typed-decisions`](https://huggingface.co/datasets/tasksource/tasksource-jev-typed-decisions) (`license_use == "commercial"` subset)
