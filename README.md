@@ -16,6 +16,7 @@
   <a href="#configuration-reference">Config</a> ·
   <a href="#system-one-api--drop-in-jev-compatibility">API</a> ·
   <a href="#measured-benchmarks-amd-strix-halo-radeon-8060s--gfx1151">Benchmarks</a> ·
+  <a href="https://stellar-insights.com/resources/fine-tune-qwen4-35b-a3b-gufo-lora/">Field Report</a> ·
   <a href="https://local-ai-bench.stellar-insights.com/system1">Live Leaderboard</a> ·
   <a href="TRAINING.md">Training Guide</a> ·
   <a href="#credits">Credits</a>
@@ -26,6 +27,8 @@
 Turn an already-running **GUFO** server on **AMD Strix Halo** into a fast **System 1 typed-decision engine** using a tiny **~10.64 MiB F16 LoRA sidecar** (`160` tensors, `qwen4exp` dense-only trunk modules) plus a **zero-dependency Python bridge** that translates GUFO's `top_logprobs` into calibrated System One JSON probabilities.
 
 > **Core thesis:** The whole point is **saving memory**. Instead of wasting gigabytes of unified memory / VRAM keeping separate specialist models loaded side by side, **GUFO + per-request LoRA + a strong underlying model (currently `Qwen4-35B-A3B`)** lets one capable resident backbone handle chat, coding, and any number of tiny (`~10.64 MiB`) specialist LoRAs on demand at **`~11 MB` adapter overhead (no second base model)** — and the exact same pattern carries forward as stronger base models arrive.
+
+> **Full engineering write-up:** Read the complete walkthrough, failure log, and decision matrix in the published [Qwen4-35B-A3B GUFO LoRA Field Report](https://stellar-insights.com/resources/fine-tune-qwen4-35b-a3b-gufo-lora/).
 
 ---
 
