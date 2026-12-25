@@ -300,6 +300,19 @@ Every bridge parameter is dynamic and can be set via CLI flag or environment var
 
 ---
 
+## What's New in `v3` — Key Wins vs `v2` & `Decider 4B`
+
+**`stellar-decider-v3`** (`models/stellar-decider-v3-qwen4-35b-a3b-f16.gguf`, `61.27 MB`, `r=32`, `alpha=64`, **`191` modules / `382` F16 tensors**) upgrades `v2` to take advantage of **GUFO `v0.44.0+` / `v0.45.0`** (`output.weight` LoRA from PR `#2213` + wider `attn_q/k/v` and `ffn_gate/up_shexp` trunk projections). See [CHANGELOG.md](CHANGELOG.md) for full details.
+
+- **vs `stellar-decider-v2` (`10.64 MiB`, `80` modules, `GUFO v0.42.0+`):** **`+3.17 pts` Combined** (`86.67%` vs `83.50%`), **`+7.33 pts` `noul`** (`83.00%` vs `75.67%`), **`-29.6%` Brier** (`0.1324` vs `0.1880`), **`-15.0%` Score MAE** (`0.2784` at `0.35` vs `0.3274`), **`+1.42 pts` on `Unseen 200`** (`91.37%` vs `89.95%`), and faster `p50` (`275.5 ms` vs `290.8 ms`).
+- **vs `Decider 4B` (`Qwen3.5 4B Q4_K_S`, dedicated ~2.7–3.5 GiB service):** **`+10.87 pts` on `Unseen 200`** (`91.37%` vs `80.50%`, including `BoolQ 100.0%` and `ARC-Challenge 98.0%`), **`-25%` to `-31%` Score MAE** on `Diverse 300`, and **`-29%` lower `p50` latency** (`275.5 ms` vs `385.8 ms`) with **no second base model**.
+- **Built for custom domain fine-tuning:** the point of this architecture is that you can train additional lightweight `v3`-style LoRAs on **your own labeled cases** (fraud, compliance, editorial QA, routing) and serve them per request alongside chat/coding on the same resident `Qwen4-35B-A3B` server.
+- **Compatibility:** **`v3` requires GUFO `v0.44.0+`** (tested on `v0.45.0`). **`v2` stays bundled** for GUFO `v0.42.0–v0.43.0`.
+
+> **Recommended `v3` settings:** `"scale": 0.25` with [`bridge/calibration.v3.example.json`](bridge/calibration.v3.example.json) (`300/300`, `86.67%` Combined, `0.1324` Brier). Use `"scale": 0.35` if you prefer the lowest Score MAE (`0.2784`) and highest Choice (`91.33%`). Below `0.25`, `top_logprobs=20` drops begin (`0.20`: `299/300`, `0.15`: `296/300`).
+
+---
+
 ## Measured Benchmarks (AMD Strix Halo, Radeon 8060S / `gfx1151`)
 
 > [!NOTE]
@@ -329,13 +342,13 @@ Four public datasets with **zero overlap** with `v2` training (`50` cases each, 
 - `allenai/ai2_arc` (`ARC-Challenge`, `test` — hard science reasoning)
 - `google/boolq` (`validation`, balanced 25/25 `noul` — reading comprehension)
 
-| Suite | `Decider 4B` (`Q4_K_S`) | **GUFO Qwen4 LoRA v2 `multi-Q`** (`scale=0.75`) | Delta (`LoRA v2 − Decider 4B`) |
-| --- | ---: | ---: | ---: |
-| **`TruthfulQA` (`MC1`)** *(50)* | `72.00%` *(36/50, 109 ms)* | 🟢 **`93.88%`** *(46/49, 645 ms)* | 🏆 **`+21.88 pts`** |
-| **`MMLU` (`law / med / econ`)** *(50)* | `60.00%` *(30/50, 136 ms)* | 🟢 **`76.00%`** *(38/50, 602 ms)* | 🏆 **`+16.00 pts`** |
-| **`ARC-Challenge`** *(50)* | `96.00%` *(48/50, 94 ms)* | **`96.00%`** *(48/50, 644 ms)* | 🤝 Tie (`0.00 pts`) |
-| **`BoolQ` (`noul`)** *(50)* | `94.00%` *(47/50, 118 ms)* | **`94.00%`** *(47/50, 637 ms)* | 🤝 Tie (`0.00 pts`) |
-| **OVERALL** *(200)* | `80.50%` *(161/200, 27.6 s)* | 🟢 **`89.95%`** *(179/199, 116.1 s)* | 🏆 **`+9.45 pts`** |
+| Suite | `Decider 4B` (`Q4_K_S`) | **`v2` (`#5`, `11 MB`)** | **`v3` (`#13 @ 0.25`, `61 MB`)** | Delta (`v3 − Decider 4B`) |
+| --- | ---: | ---: | ---: | ---: |
+| **`TruthfulQA` (`MC1`)** *(50)* | `72.00%` *(36/50)* | 🟢 **`93.88%`** *(46/49)* | **`93.75%`** *(45/48)* | 🏆 **`+21.75 pts`** |
+| **`MMLU` (`law / med / econ`)** *(50)* | `60.00%` *(30/50)* | 🟢 **`76.00%`** *(38/50)* | **`73.47%`** *(36/49)* | 🏆 **`+13.47 pts`** |
+| **`ARC-Challenge`** *(50)* | `96.00%` *(48/50)* | `96.00%` *(48/50)* | 🟢 **`98.00%`** *(49/50)* | 🏆 **`+2.00 pts`** |
+| **`BoolQ` (`noul`)** *(50)* | `94.00%` *(47/50)* | `94.00%` *(47/50)* | 🟢 **`100.00%`** *(50/50)* | 🏆 **`+6.00 pts`** |
+| **OVERALL** *(200)* | `80.50%` *(161/200)* | `89.95%` *(179/199)* | 🟢 **`91.37%`** *(180/197)* | 🏆 **`+10.87 pts`** |
 
 ### 3. Modern Generalist 200 (`200` cases, `400` decisions: `225 choice`, `75 noul`, `100 score`)
 
@@ -357,13 +370,15 @@ Four modern public benchmarks (`50` cases each, test items held out from trainin
 
 ### 4. Diverse 300 (System One Core Suite — 300 cases, 900 typed decisions)
 
-| Model / Mode | Coverage | Wall Time | `p50` / `p95` | JEV-Aligned Acc / Score MAE | Original Acc / Score MAE |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| ⭐ **GUFO Qwen4 LoRA v2 `multi-Q` (`scale=0.75`)** *(Recommended)* | 🟢 **`300/300`** | 🏆 🟢 **`91.0 s`** | ⚡ 🟢 **`290.8 / 406.2 ms`** | **`83.50%` / `0.327`** | **`84.67%` / `0.531`** |
-| **GUFO Qwen4 LoRA v2 `multi-Q` (`scale=1.0`)** | 🟢 **`300/300`** | **`96.5 s`** | **`309.3 / 420.3 ms`** | **`79.17%` / `0.376`** | **`80.50%` / `0.551`** |
-| GUFO Qwen4 base `scale=0` (3 calls/case) | `266/300` *(34 misses)* | `464.9 s` | `1,874.8 / 1,947.7 ms` | `87.59%` / `0.296` *(266 cases)* | `81.20%` / `0.654` *(266 cases)* |
-| GUFO Qwen4 `json_schema` *(no choice probs)* | `300/300` | `~132 s` | `441.5 / 690.2 ms` | `88.33%` / `0.320` | `89.50%` / `0.443` |
-| `Decider 4B` (`Qwen3.5 4B Q4_K_S`, `c=1`) | `300/300` | `131.0 s` | `385.8 / 877.7 ms` | `88.50%` / `0.404` | `84.00%` / `0.585` |
+| Model / Mode | Coverage | `p50` | Combined | Choice | Noul | Brier | Score MAE |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 🏆 **`GUFO Qwen4 LoRA v3` (`scale=0.25`, `cal`)** | 🟢 **`300/300`** | **`292.1 ms`** | 🟢 **`86.67%`** | `90.33%` | 🟢 **`83.00%`** | 🟢 **`0.1324`** | **`0.3031`** |
+| ⭐ **`GUFO Qwen4 LoRA v3` (`scale=0.25`, `T_s100`)** | 🟢 **`300/300`** | ⚡ **`275.5 ms`** | 🟢 **`86.67%`** | `90.33%` | 🟢 **`83.00%`** | `0.1458` | **`0.2860`** |
+| **`GUFO Qwen4 LoRA v3` (`scale=0.35`, `T_s100`)** | 🟢 **`300/300`** | **`277.2 ms`** | `86.50%` | **`91.33%`** | `81.67%` | `0.1462` | 🟢 **`0.2784`** |
+| **`GUFO Qwen4 LoRA v3` (`scale=0.50`, `T_s100`)** | 🟢 **`300/300`** | ⚡ 🟢 **`271.4 ms`** | 🟢 **`86.67%`** | `90.67%` | `82.67%` | `0.1478` | `0.2903` |
+| `GUFO Qwen4 LoRA v2` (`scale=0.75`, `11 MB`) | 🟢 **`300/300`** | `290.8 ms` | `83.50%` | `91.33%` | `75.67%` | `0.1880` | `0.3274` |
+| `GUFO Qwen4 json_schema` *(no choice probs)* | `300/300` | `441.5 ms` | `88.33%` | `92.33%` | `84.33%` | — | `0.320` |
+| `Decider 4B` (`Qwen3.5 4B Q4_K_S`, `c=1`) | `300/300` | `385.8 ms` | `88.50%` | — | — | — | `0.404` |
 
 ### 5. Concurrency Sweep (`2 × 4` Runs on Diverse 300)
 

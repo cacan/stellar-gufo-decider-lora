@@ -1,0 +1,27 @@
+{
+  "file": "stellar-decider-v3-qwen4-35b-a3b-f16.gguf",
+  "file_size_bytes": 61271456,
+  "sha256": "6138594c2729d36ffab159f3468042b1a5bc8b0b79e2d4e148efe59e1815bcba",
+  "general.architecture": "qwen4exp",
+  "adapter.type": "lora",
+  "adapter.lora.alpha": 64.0,
+  "lora_r": 32,
+  "min_gufo_version": "0.44.0",
+  "tested_gufo_version": "0.45.0",
+  "tensor_counts": {
+    "attn_q": 20,
+    "attn_k": 20,
+    "attn_v": 20,
+    "attn_output": 20,
+    "ssm_out": 60,
+    "ffn_gate_shexp": 80,
+    "ffn_up_shexp": 80,
+    "ffn_down_shexp": 80,
+    "output_weight": 2,
+    "unexpected": 0,
+    "total": 382
+  },
+  "non_finite_tensors": [],
+  "ok": true,
+  "errors": []
+}

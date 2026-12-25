@@ -6,6 +6,7 @@ __pycache__/
 .env.*
 *.gguf
 !models/stellar-decider-v2-qwen4-35b-a3b-f16.gguf
+!models/stellar-decider-v3-qwen4-35b-a3b-f16.gguf
 *.safetensors
 *.tar.gz
 data/
